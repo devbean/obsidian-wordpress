@@ -1,6 +1,26 @@
 import esbuild from "esbuild";
 import process from "process";
 import builtins from "builtin-modules";
+import { readFile } from "fs/promises";
+
+// mathjax-full v3 calls MathJax.loader.preLoad() when loaded if a global
+// MathJax object exists. Obsidian 1.15+ exposes MathJax v4 globally, whose
+// loader no longer has preLoad(), which makes this plugin fail to load.
+const patchMathJaxPrelaunchPlugin = {
+	name: "patch-mathjax-prelaunch",
+	setup(build) {
+		build.onLoad(
+			{ filter: /mathjax-full[\\/]js[\\/]input[\\/]tex[\\/]AllPackages\.js$/ },
+			async (args) => {
+				const contents = (await readFile(args.path, "utf8")).replace(
+					"if (typeof MathJax !== 'undefined' && MathJax.loader) {",
+					"if (typeof MathJax !== 'undefined' && MathJax.loader && typeof MathJax.loader.preLoad === 'function') {"
+				);
+				return { contents, loader: "js" };
+			}
+		);
+	},
+};
 
 const banner =
 `/*
@@ -38,6 +58,7 @@ const context = await esbuild.context({
 	sourcemap: prod ? false : "inline",
 	treeShaking: true,
 	outfile: "main.js",
+	plugins: [patchMathJaxPrelaunchPlugin],
 });
 
 if (prod) {
